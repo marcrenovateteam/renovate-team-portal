@@ -6,6 +6,7 @@ import { getDb } from '@/db';
 import { entries, posts, members, comments, reactions, activeProjectList } from '@/db/schema';
 import { currentMember, notifyAdmin } from '@/lib/portal';
 import { JOB_TASK_TYPES, WORK_DESCRIPTION_LIMIT, billingForTask } from '@/lib/job-task-types';
+import { isExpenseCategory } from '@/lib/expense-categories';
 import { getActiveProjects, parseProjectCsv } from '@/lib/active-projects';
 
 const clean=(v:FormDataEntryValue|null,max=1000)=>String(v||'').trim().slice(0,max);
@@ -16,10 +17,15 @@ export async function submitEntry(form:FormData) {
  const date=clean(form.get('date'),20); const note=clean(form.get('note'),2000);
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Choose a date');
  if(kind==='expense'&&form.get('companyCharge')==='yes'&&form.get('reimbursement')==='yes')throw new Error('Choose either personal reimbursement or a company charge account.');
- const project=clean(form.get('project'),150);
- if(kind==='time'){
+ const requestedCategory=kind==='expense'?form.get('expenseCategory'):null;
+ const expenseCategory=isExpenseCategory(requestedCategory)?requestedCategory:null;
+ if(kind==='expense' && !expenseCategory) throw new Error('Select an expense category.');
+ const project=kind==='expense' && expenseCategory!=='project'?null:clean(form.get('project'),150);
+ if(kind==='time' || expenseCategory==='project'){
   const projects=getActiveProjects();
-  if(projects && !projects.includes(project)) throw new Error('Select an active project.');
+  if((projects || expenseCategory==='project') && !projects?.includes(project ?? '')){
+   throw new Error('Select an active project.');
+  }
  }
  const hours=Number(form.get('hours')); const amount=Number(form.get('amount'));
  if(kind==='time'&&(!Number.isFinite(hours)||hours<=0||hours>24)) throw new Error('Enter valid hours');
@@ -44,7 +50,7 @@ export async function submitEntry(form:FormData) {
  let fileKey:null|string=null, fileName:null|string=null;
  const file=form.get('receipt');
  if(kind==='expense'&&file instanceof File&&file.size){if(file.size>10*1024*1024||!['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type))throw new Error('Receipt must be PDF or image under 10 MB'); fileKey=`receipts/${m.id}/${crypto.randomUUID()}`; fileName=file.name.slice(0,180); if(!bucket) throw new Error('Receipt storage unavailable'); await bucket.put(fileKey,await file.arrayBuffer(),{httpMetadata:{contentType:file.type}})}
- await getDb().insert(entries).values({id:crypto.randomUUID(),ownerId:m.id,kind,date,project,hours:kind==='time'?hours:kind==='pto'?ptoHours:null,amount:kind==='expense'?amount:null,companyCharge:kind==='expense'&&form.get('companyCharge')==='yes',merchant:kind==='expense'?clean(form.get('merchant'),200):null,reimbursement:kind==='expense'&&form.get('reimbursement')==='yes',endDate,ptoMode,startTime,endTime,note,status:'submitted',fileKey,fileName,createdAt:Date.now()});
+ await getDb().insert(entries).values({id:crypto.randomUUID(),ownerId:m.id,kind,date,project,hours:kind==='time'?hours:kind==='pto'?ptoHours:null,amount:kind==='expense'?amount:null,expenseCategory,companyCharge:kind==='expense'&&form.get('companyCharge')==='yes',merchant:kind==='expense'?clean(form.get('merchant'),200):null,reimbursement:kind==='expense'&&form.get('reimbursement')==='yes',endDate,ptoMode,startTime,endTime,note,status:'submitted',fileKey,fileName,createdAt:Date.now()});
  if(['time','pto','complaint'].includes(kind)) await notifyAdmin(`${kind==='time'?'Timesheet':kind==='pto'?'PTO request':'Confidential HR report'} submitted`,`${m.name} submitted a ${kind} entry. Review it in the team member portal. No private details are included in this email.`);
  revalidatePath('/');
 }

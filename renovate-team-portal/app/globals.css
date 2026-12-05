@@ -35,3 +35,11 @@
 .timeRow .timeDescription{grid-column:1/-1}
 .timeRow .timeDescription input{margin-top:6px!important}
 @media(max-width:760px){.timeRow .timeBillingLabel{display:block}}
+
+.adminExpenseDetails { display: grid; grid-template-columns: minmax(0, 12rem) minmax(0, 1fr); gap: 6px 12px; margin: 12px 0; }
+.adminExpenseDetails dt { font-weight: 700; }
+.adminExpenseDetails dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+@media (max-width: 520px) {
+  .adminExpenseDetails { grid-template-columns: 1fr; gap: 2px; }
+  .adminExpenseDetails dd { margin-bottom: 8px; }
+}

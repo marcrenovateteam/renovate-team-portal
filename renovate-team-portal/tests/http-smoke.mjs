@@ -134,6 +134,42 @@ try{
  assert.equal(corrected.status,200);
  assert.equal(db.prepare('SELECT hours FROM entries WHERE id=?').get(olson.id).hours,2);
  console.log('PASS: Admin CSV upload, active project dropdown, and corrections on closed projects.');
+ const expensesUrl=base+'/?view=expenses';
+ const expensePage=await(await fetch(expensesUrl,{headers:{Cookie:a}})).text();
+ assert.match(expensePage, /name="expenseCategory".*<option value="company">Company<\/option><option value="personal">Personal<\/option><option value="project">Project<\/option>/);
+ const expenseForm=()=>form(expensePage,f=>f.includes('name="expenseCategory"'));
+ async function submitExpense(category, project, note, extra={}){
+  const body=expenseForm();
+  for(const [key,value] of Object.entries({date:'2026-12-05',amount:'2.50',merchant:"Pete's",expenseCategory:category,project,note,...extra})){
+   body.set(key,value);
+  }
+  return fetch(expensesUrl,{method:'POST',headers:{Cookie:a,Origin:base},body});
+ }
+ const receipt=new File(['receipt upload fixture'],'test-expense.pdf',{type:'application/pdf'});
+ assert.equal((await submitExpense('project','Beckham','Purchased trim fasteners',{receipt,reimbursement:'yes'})).status,200);
+ assert.equal((await submitExpense('company','Beckham','Office supplies',{companyCharge:'yes'})).status,200);
+ assert.equal((await submitExpense('personal','','Personal category fixture')).status,200);
+ const savedExpenses=db.prepare("SELECT expense_category, project, note FROM entries WHERE owner_id='qa-alpha' AND kind='expense' AND expense_category IS NOT NULL ORDER BY expense_category").all();
+ assert.deepEqual(savedExpenses,[
+  {expense_category:'company',project:null,note:'Office supplies'},
+  {expense_category:'personal',project:null,note:'Personal category fixture'},
+  {expense_category:'project',project:'Beckham',note:'Purchased trim fasteners'},
+ ]);
+ assert.equal((await submitExpense('project','Olson','Closed project fixture')).status,500);
+ assert.equal((await submitExpense('project','','Missing project fixture')).status,500);
+ const expenseAdmin=await(await fetch(adminUrl,{headers:{Cookie:admin}})).text();
+ assert.match(expenseAdmin,/<dt>Expense category<\/dt><dd>Project<\/dd><dt>Project or account<\/dt><dd>Beckham<\/dd>/);
+ assert.match(expenseAdmin,/<dt>Details<\/dt><dd>Purchased trim fasteners<\/dd>/);
+ assert.match(expenseAdmin,/<dt>Reimbursement requested<\/dt><dd>Yes<\/dd>/);
+ assert.match(expenseAdmin,/<dt>Company charge account<\/dt><dd>Yes · Bill needs to be entered<\/dd>/);
+ assert.match(expenseAdmin,/<dt>Expense category<\/dt><dd>Not recorded<\/dd>/);
+ assert.match(expenseAdmin,/View receipt \(test-expense.pdf\)/);
+ const uploaded=db.prepare("SELECT id FROM entries WHERE note='Purchased trim fasteners'").get();
+ const fetchedReceipt=await fetch(base+'/api/receipt?id='+uploaded.id,{headers:{Cookie:admin}});
+ assert.equal(fetchedReceipt.status,200);
+ assert.equal(await fetchedReceipt.text(),'receipt upload fixture');
+ assert.equal((await fetch(base+'/api/receipt?id='+uploaded.id,{headers:{Cookie:b}})).status,404);
+ console.log('PASS: expense categories, required active project, legacy records, Admin details and receipt access.');
  const create=form(adminPage,f=>f.includes('name="name"'));create.set('name','New hire');create.set('email','new-hire@test.local');create.set('username','newhire');
  const spoofed=await fetch(base+'/?view=admin',{method:'POST',headers:{Cookie:a,Origin:base},body:create});assert.ok((await spoofed.text()).includes('Administrator access required.'));
  const created=await fetch(base+'/?view=admin',{method:'POST',headers:{Cookie:admin,Origin:base},body:create});assert.ok((await created.text()).includes('Account created.'));
