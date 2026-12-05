@@ -170,6 +170,40 @@ try{
  assert.equal(await fetchedReceipt.text(),'receipt upload fixture');
  assert.equal((await fetch(base+'/api/receipt?id='+uploaded.id,{headers:{Cookie:b}})).status,404);
  console.log('PASS: expense categories, required active project, legacy records, Admin details and receipt access.');
+ const ptoUrl=base+'/?view=pto';
+ const ptoPage=await(await fetch(ptoUrl,{headers:{Cookie:a}})).text();
+ async function submitPto(fields){
+  const body=form(ptoPage,html=>html.includes('name="note"')&&html.includes('name="endDate"'));
+  for(const [key,value] of Object.entries(fields))body.set(key,value);
+  const response=await fetch(ptoUrl,{method:'POST',headers:{Cookie:a,Origin:base},body});
+  assert.match(await response.text(),/Your time off request was submitted/);
+ }
+ await submitPto({ptoMode:'hourly',date:'2026-12-07',startTime:'09:15',endTime:'11:45',note:'Morning scheduling note'});
+ await submitPto({ptoMode:'full-day',date:'2026-12-10',endDate:'2026-12-11',note:'Two-day scheduling note'});
+ const ptoAdmin=await(await fetch(adminUrl,{headers:{Cookie:admin}})).text();
+ assert.match(ptoAdmin,/<dt>Request type<\/dt><dd>Part of a day<\/dd><dt>Requested date<\/dt><dd>2026-12-07<\/dd>/);
+ assert.match(ptoAdmin,/<dt>From<\/dt><dd>9:15 AM<\/dd><dt>To<\/dt><dd>11:45 AM<\/dd><dt>Requested hours<\/dt><dd>2\.50<\/dd>/);
+ assert.match(ptoAdmin,/<dt>Employee note<\/dt><dd>Morning scheduling note<\/dd>/);
+ assert.match(ptoAdmin,/<dt>Request type<\/dt><dd>Full day\(s\)<\/dd><dt>Requested dates<\/dt><dd>2026-12-10 – 2026-12-11<\/dd>/);
+ assert.match(ptoAdmin,/<dt>Employee note<\/dt><dd>Two-day scheduling note<\/dd>/);
+ const otherEmployeePto=await(await fetch(ptoUrl,{headers:{Cookie:b}})).text();
+ assert.doesNotMatch(otherEmployeePto,/Morning scheduling note|Two-day scheduling note|2026-12-07|2026-12-10/);
+ async function decidePto(mode,status,denialReason=''){
+  const request=db.prepare("SELECT id FROM entries WHERE owner_id='qa-alpha' AND kind='pto' AND pto_mode=?").get(mode);
+  const body=form(ptoAdmin,html=>html.includes(request.id)&&html.includes('name="status"'));
+  body.set('status',status);
+  body.set('denialReason',denialReason);
+  const response=await fetch(adminUrl,{method:'POST',headers:{Cookie:admin,Origin:base},body});
+  assert.equal(response.status,200);
+  assert.deepEqual(db.prepare('SELECT status,denial_reason FROM entries WHERE id=?').get(request.id),{status,denial_reason:denialReason||null});
+ }
+ await decidePto('hourly','approved');
+ await decidePto('full-day','declined','Crew coverage unavailable');
+ const reviewedPto=await(await fetch(ptoUrl,{headers:{Cookie:a}})).text();
+ assert.match(reviewedPto,/<em>Approved<\/em>/);
+ assert.match(reviewedPto,/<em>Denied<\/em>/);
+ assert.match(reviewedPto,/Crew coverage unavailable/);
+ console.log('PASS: Admin sees full-day and hourly PTO details, and employees see approval and denial.');
  const create=form(adminPage,f=>f.includes('name="name"'));create.set('name','New hire');create.set('email','new-hire@test.local');create.set('username','newhire');
  const spoofed=await fetch(base+'/?view=admin',{method:'POST',headers:{Cookie:a,Origin:base},body:create});assert.ok((await spoofed.text()).includes('Administrator access required.'));
  const created=await fetch(base+'/?view=admin',{method:'POST',headers:{Cookie:admin,Origin:base},body:create});assert.ok((await created.text()).includes('Account created.'));

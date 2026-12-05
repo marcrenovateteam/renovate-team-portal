@@ -1,6 +1,11 @@
+export function formatPtoTime(value: string | null) {
+ if (!value) return '';
+ const [hours, minutes] = value.split(':').map(Number);
+ return `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${hours >= 12 ? 'PM' : 'AM'}`;
+}
+
 export function ptoDescription(entry:{date:string;endDate:string|null;ptoMode:string|null;startTime:string|null;endTime:string|null;hours:number|null}){
- const time=(value:string|null)=>{if(!value)return '';const [h,m]=value.split(':').map(Number);return `${h%12||12}:${String(m).padStart(2,'0')} ${h>=12?'PM':'AM'}`};
- return entry.ptoMode==='hourly'?`${entry.date} · ${time(entry.startTime)} – ${time(entry.endTime)} · ${(entry.hours||0).toFixed(2)} hours`:`${entry.date}${entry.endDate&&entry.endDate!==entry.date?` – ${entry.endDate}`:''} · Full day(s)`;
+ return entry.ptoMode==='hourly'?`${entry.date} · ${formatPtoTime(entry.startTime)} – ${formatPtoTime(entry.endTime)} · ${(entry.hours||0).toFixed(2)} hours`:`${entry.date}${entry.endDate&&entry.endDate!==entry.date?` – ${entry.endDate}`:''} · Full day(s)`;
 }
 
 export function ptoHoursInYear(entry:{date:string;endDate:string|null;ptoMode:string|null;hours:number|null},year:number){
