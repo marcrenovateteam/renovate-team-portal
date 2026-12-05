@@ -3,9 +3,11 @@ import { revalidatePath } from 'next/cache';
 import { eq, and } from 'drizzle-orm';
 import {bucket} from '@/lib/storage';
 import { getDb } from '@/db';
-import { entries, posts, members, comments, reactions } from '@/db/schema';
+import { entries, posts, members, comments, reactions, activeProjectList } from '@/db/schema';
 import { currentMember, notifyAdmin } from '@/lib/portal';
 import { JOB_TASK_TYPES, WORK_DESCRIPTION_LIMIT, billingForTask } from '@/lib/job-task-types';
+import { getActiveProjects, parseProjectCsv } from '@/lib/active-projects';
+
 const clean=(v:FormDataEntryValue|null,max=1000)=>String(v||'').trim().slice(0,max);
 function ready(m:Awaited<ReturnType<typeof currentMember>>) {if(!m||!['employee','admin'].includes(m.role)) throw new Error('Access denied'); return m}
 export async function submitEntry(form:FormData) {
@@ -14,6 +16,11 @@ export async function submitEntry(form:FormData) {
  const date=clean(form.get('date'),20); const note=clean(form.get('note'),2000);
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Choose a date');
  if(kind==='expense'&&form.get('companyCharge')==='yes'&&form.get('reimbursement')==='yes')throw new Error('Choose either personal reimbursement or a company charge account.');
+ const project=clean(form.get('project'),150);
+ if(kind==='time'){
+  const projects=getActiveProjects();
+  if(projects && !projects.includes(project)) throw new Error('Select an active project.');
+ }
  const hours=Number(form.get('hours')); const amount=Number(form.get('amount'));
  if(kind==='time'&&(!Number.isFinite(hours)||hours<=0||hours>24)) throw new Error('Enter valid hours');
  if(kind==='expense'&&(!Number.isFinite(amount)||amount<=0||amount>100000)) throw new Error('Enter a valid amount');
@@ -37,7 +44,7 @@ export async function submitEntry(form:FormData) {
  let fileKey:null|string=null, fileName:null|string=null;
  const file=form.get('receipt');
  if(kind==='expense'&&file instanceof File&&file.size){if(file.size>10*1024*1024||!['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type))throw new Error('Receipt must be PDF or image under 10 MB'); fileKey=`receipts/${m.id}/${crypto.randomUUID()}`; fileName=file.name.slice(0,180); if(!bucket) throw new Error('Receipt storage unavailable'); await bucket.put(fileKey,await file.arrayBuffer(),{httpMetadata:{contentType:file.type}})}
- await getDb().insert(entries).values({id:crypto.randomUUID(),ownerId:m.id,kind,date,project:clean(form.get('project'),150),hours:kind==='time'?hours:kind==='pto'?ptoHours:null,amount:kind==='expense'?amount:null,companyCharge:kind==='expense'&&form.get('companyCharge')==='yes',merchant:kind==='expense'?clean(form.get('merchant'),200):null,reimbursement:kind==='expense'&&form.get('reimbursement')==='yes',endDate,ptoMode,startTime,endTime,note,status:'submitted',fileKey,fileName,createdAt:Date.now()});
+ await getDb().insert(entries).values({id:crypto.randomUUID(),ownerId:m.id,kind,date,project,hours:kind==='time'?hours:kind==='pto'?ptoHours:null,amount:kind==='expense'?amount:null,companyCharge:kind==='expense'&&form.get('companyCharge')==='yes',merchant:kind==='expense'?clean(form.get('merchant'),200):null,reimbursement:kind==='expense'&&form.get('reimbursement')==='yes',endDate,ptoMode,startTime,endTime,note,status:'submitted',fileKey,fileName,createdAt:Date.now()});
  if(['time','pto','complaint'].includes(kind)) await notifyAdmin(`${kind==='time'?'Timesheet':kind==='pto'?'PTO request':'Confidential HR report'} submitted`,`${m.name} submitted a ${kind} entry. Review it in the team member portal. No private details are included in this email.`);
  revalidatePath('/');
 }
@@ -47,10 +54,12 @@ export async function submitTimesheet(form:FormData){
  const raw=String(form.get('rows')||'');if(raw.length>20000)throw new Error('Too many entries');
  let rows:unknown;try{rows=JSON.parse(raw)}catch{throw new Error('Invalid timesheet')}
  if(!Array.isArray(rows)||rows.length<1||rows.length>20)throw new Error('Add 1 to 20 job entries');
+ const db=getDb();const projects=getActiveProjects(db);
  const valid=rows.map((item:unknown)=>{
   if(!item||typeof item!=='object')throw new Error('Invalid job entry');
   const r=item as Record<string,unknown>;
   const project=String(r.project||'').trim().slice(0,150),taskType=String(r.taskType||'').trim().slice(0,150);
+  if(projects && !projects.includes(project))throw new Error('Select an active project for each entry.');
   const hours=Number(r.hours),billingType=billingForTask(taskType,r.billingType);
   const note=taskType==='Other'&&typeof r.note==='string'?r.note.trim().slice(0,WORK_DESCRIPTION_LIMIT):null;
   if(!billingType)throw new Error(`Choose billable or non-billable for the ${taskType} entry.`);
@@ -60,12 +69,35 @@ export async function submitTimesheet(form:FormData){
   return {id:crypto.randomUUID(),ownerId:m.id,kind:'time',date,project,taskType,billingType,hours,note,status:'submitted',createdAt:Date.now()};
  });
  const total=valid.reduce((sum,row)=>sum+row.hours,0);
- const db=getDb();const previous=await db.select({hours:entries.hours,status:entries.status}).from(entries).where(and(eq(entries.ownerId,m.id),eq(entries.kind,'time'),eq(entries.date,date))); 
+ const previous=await db.select({hours:entries.hours,status:entries.status}).from(entries).where(and(eq(entries.ownerId,m.id),eq(entries.kind,'time'),eq(entries.date,date)));
  if(total+previous.filter(row=>row.status!=='deleted').reduce((sum,row)=>sum+(row.hours||0),0)>24)throw new Error('Daily total cannot exceed 24 hours');
  await db.insert(entries).values(valid);
  await notifyAdmin('Timesheet submitted',`${m.name} submitted ${valid.length} time entries for ${date}, totaling ${total.toFixed(2)} hours. Review them in the team member portal.`);
  revalidatePath('/');
 }
+export async function importActiveProjects(
+  _previous: { error: string; message: string }, form: FormData,
+): Promise<{ error: string; message: string }> {
+  const member = await currentMember();
+  if (member?.role !== 'admin') return { error: 'Administrator access required.', message: '' };
+
+  const file = form.get('projects');
+  if (!(file instanceof File) || file.size === 0 || file.size > 1024 * 1024) {
+    return { error: 'Choose a CSV file under 1 MB.', message: '' };
+  }
+  let names: string[];
+  try {
+    names = parseProjectCsv(await file.text());
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : 'Unable to read the CSV.', message: '' };
+  }
+
+  getDb().insert(activeProjectList).values({ id: 1, names })
+    .onConflictDoUpdate({ target: activeProjectList.id, set: { names } }).run();
+  revalidatePath('/');
+  return { error: '', message: `Active project list updated (${names.length}).` };
+}
+
 const allowedEmoji=['👍','❤️','👏','🎉','😂'];
 export async function addPost(form:FormData){
  const m=ready(await currentMember()); const body=clean(form.get('body'),2000); const image=form.get('photo');
@@ -131,6 +163,10 @@ export async function updateTimeEntry(previous:{error:string;success:boolean},fo
   const record=await db.select().from(entries).where(and(eq(entries.id,id),eq(entries.ownerId,m.id),eq(entries.kind,'time'))).get();
   if(!record||record.status!=='submitted')return {error:'This time entry is locked or unavailable. Ask an administrator to reopen it.',success:false};
   const date=clean(form.get('date'),20),project=clean(form.get('project'),150),taskType=clean(form.get('taskType'),150),billingType=billingForTask(taskType,form.get('billingType')),hours=Number(form.get('hours'));
+  const projects=getActiveProjects(db);
+  if(projects && project!==record.project && !projects.includes(project)){
+   return {error:'Select an active project or keep the project already saved on this entry.',success:false};
+  }
   const note=taskType==='Other'?clean(form.get('note'),WORK_DESCRIPTION_LIMIT):record.note;
   if(!billingType)return {error:'Choose billable or non-billable for this entry.',success:false};
   if(taskType==='Other'&&!note)return {error:'Describe the work for this Other entry.',success:false};

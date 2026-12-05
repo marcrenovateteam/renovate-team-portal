@@ -4,7 +4,7 @@ import { JOB_TASK_TYPES, billingForTask, timeTaskLabel } from '@/lib/job-task-ty
 type Entry=typeof entries.$inferSelect;
 const hours=(rows:Entry[])=>rows.reduce((sum,row)=>sum+(row.hours||0),0);
 function dayLabel(date:string){const [y,m,d]=date.split('-').map(Number);return new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'long',month:'long',day:'numeric',year:'numeric'}).format(new Date(Date.UTC(y,m-1,d)))}
-export default function TimesheetHistory({rows,today,employee}:{rows:Entry[];today:string;employee:string}){
+export default function TimesheetHistory({rows,today,employee,projects}:{rows:Entry[];today:string;employee:string;projects:string[]|null}){
  const classified=rows.map(row=>JOB_TASK_TYPES.some(task=>task===row.taskType)?{...row,billingType:billingForTask(row.taskType!,row.billingType)}:row);
  const groups=new Map<string,Entry[]>();for(const row of classified){const day=groups.get(row.date)||[];day.push(row);groups.set(row.date,day)}
  return <section className="timeHistory"><div className="timeHistoryHead"><h2>My timesheets</h2><p>Open a day to review its locations, tasks, and hours.</p></div>{groups.size===0&&<div className="timeEmpty">No hours submitted yet. Your daily log will appear here.</div>}
@@ -12,7 +12,7 @@ export default function TimesheetHistory({rows,today,employee}:{rows:Entry[];tod
  {item.status==='submitted' ? (
   <>
    {item.reopenedForCorrection && <p className="timeEntryStatus">Reopened for correction</p>}
-   <EditTimeEntry entry={item}/>
+   <EditTimeEntry entry={item} projects={projects}/>
   </>
  ) : (
   <p className="timeEntryStatus">
