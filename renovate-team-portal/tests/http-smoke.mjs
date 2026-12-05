@@ -33,6 +33,38 @@ try{
  const bravo=await(await fetch(base+'/?view=time',{headers:{Cookie:b}})).text();assert.ok(!bravo.includes('Alpha private job'));
  const forbiddenAdmin=await(await fetch(base+'/?view=admin',{headers:{Cookie:a}})).text();assert.ok(!forbiddenAdmin.includes('Create team member account'));assert.ok(!forbiddenAdmin.includes('bravo@test.local'));
  const adminPage=await(await fetch(base+'/?view=admin',{headers:{Cookie:admin}})).text();assert.ok(adminPage.includes('Alpha private job'));assert.ok(adminPage.includes('Create team member account'));
+ assert.match(adminPage, /href="\/admin\/payroll"/);
+ const payrollUrl=base+'/admin/payroll?week=2026-11-30';
+ assert.equal((await fetch(payrollUrl,{redirect:'manual'})).status,307);
+ assert.equal((await fetch(payrollUrl,{headers:{Cookie:a}})).status,404);
+ const insertTime=db.prepare("INSERT INTO entries(id,owner_id,kind,date,hours,project,billing_type,status,reopened_for_correction,created_at) VALUES (?,?,'time',?,?,?,?,?,?,?)");
+ for(const row of [
+  ['before','qa-alpha','2026-11-26',9,'Earlier week','billable','archived',0],
+  ['first','qa-alpha','2026-11-27',3,'Olson','billable','archived',0],
+  ['last','qa-alpha','2026-12-03',2,'Shop','non-billable','approved',0],
+  ['pending','qa-alpha','2026-12-03',7,'Pending job','billable','submitted',0],
+  ['reopened','qa-alpha','2026-12-03',4,'Reopened job','billable','submitted',1],
+  ['removed','qa-alpha','2026-12-03',8,'Deleted job','billable','deleted',0],
+  ['after','qa-alpha','2026-12-04',9,'Later week','billable','archived',0],
+  ['second-employee','qa-bravo','2026-12-03',1,'Separate job',null,'archived',0],
+ ]) insertTime.run(...row,Date.now());
+ const payroll=await fetch(payrollUrl,{headers:{Cookie:admin}});
+ assert.equal(payroll.status,200);
+ const payrollHtml=await payroll.text();
+ assert.match(payrollHtml, /Approved hours<\/dt><dd>5\.00<\/dd>/);
+ assert.match(payrollHtml, /Billable<\/dt><dd>3\.00<\/dd>/);
+ assert.match(payrollHtml, /Non-billable<\/dt><dd>2\.00<\/dd>/);
+ assert.match(payrollHtml, /Awaiting approval<\/dt><dd>11\.00<\/dd>/);
+ assert.match(payrollHtml, /Approved daily total<\/th><td>2\.00<\/td>/);
+ assert.match(payrollHtml, /<th scope="row">Olson<\/th><td>3\.00<\/td>/);
+ assert.match(payrollHtml, /<th scope="row">Shop<\/th><td>2\.00<\/td>/);
+ assert.match(payrollHtml, /Reopened for correction/);
+ assert.match(payrollHtml, /Unclassified<\/dt><dd>1\.00<\/dd>/);
+ assert.doesNotMatch(payrollHtml, /Earlier week|Later week|Deleted job/);
+ const filteredPayroll=await(await fetch(payrollUrl+'&employee=qa-bravo',{headers:{Cookie:admin}})).text();
+ assert.match(filteredPayroll, /Separate job/);
+ assert.doesNotMatch(filteredPayroll, /Olson|Pending job/);
+ console.log('PASS: Admin payroll access, Friday-to-Thursday report, employee filtering, and approved-only totals.');
  const create=form(adminPage,f=>f.includes('name="name"'));create.set('name','New hire');create.set('email','new-hire@test.local');create.set('username','newhire');
  const spoofed=await fetch(base+'/?view=admin',{method:'POST',headers:{Cookie:a,Origin:base},body:create});assert.ok((await spoofed.text()).includes('Administrator access required.'));
  const created=await fetch(base+'/?view=admin',{method:'POST',headers:{Cookie:admin,Origin:base},body:create});assert.ok((await created.text()).includes('Account created.'));
