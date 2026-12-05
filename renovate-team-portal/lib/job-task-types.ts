@@ -9,7 +9,7 @@ export const JOB_TASK_TYPES = [
 export const WORK_DESCRIPTION_LIMIT = 500;
 
 export function needsBillingChoice(task: string) {
-  return task === 'Deliveries' || task === 'Other';
+  return task === 'Deliveries' || task === 'Other' || task === 'Shop';
 }
 
 export function billingForTask(task: string, selected?: unknown): 'billable' | 'non-billable' | null {
@@ -17,7 +17,7 @@ export function billingForTask(task: string, selected?: unknown): 'billable' | '
   if (needsBillingChoice(task)) {
     return selected === 'billable' || selected === 'non-billable' ? selected : null;
   }
-  return task === 'Administrative' || task === 'Shop' ? 'non-billable' : 'billable';
+  return task === 'Administrative' ? 'non-billable' : 'billable';
 }
 
 export function timeTaskLabel(task: string | null, note: string | null, fallback: string) {

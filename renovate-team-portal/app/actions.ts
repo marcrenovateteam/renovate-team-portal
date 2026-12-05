@@ -53,7 +53,7 @@ export async function submitTimesheet(form:FormData){
   const project=String(r.project||'').trim().slice(0,150),taskType=String(r.taskType||'').trim().slice(0,150);
   const hours=Number(r.hours),billingType=billingForTask(taskType,r.billingType);
   const note=taskType==='Other'&&typeof r.note==='string'?r.note.trim().slice(0,WORK_DESCRIPTION_LIMIT):null;
-  if(!billingType)throw new Error('Choose billable or non-billable for each delivery or Other entry.');
+  if(!billingType)throw new Error(`Choose billable or non-billable for the ${taskType} entry.`);
   if(taskType==='Other'&&!note)throw new Error('Describe the work for each Other entry.');
   if(!project||!JOB_TASK_TYPES.some(task=>task===taskType)||!Number.isFinite(hours)||hours<=0||hours>24)throw new Error('Complete every job entry');
   if(Math.round(hours*100)!==hours*100)throw new Error('Use no more than two decimal places for hours');
