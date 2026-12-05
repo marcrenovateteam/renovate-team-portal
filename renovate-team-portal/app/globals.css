@@ -29,3 +29,9 @@
 
 .ptoApproved,.activity.ptoApproved strong,.activity.ptoApproved small,.activity.ptoApproved em{color:#247044}.ptoDenied,.activity.ptoDenied strong,.activity.ptoDenied small,.activity.ptoDenied em{color:#b12d32}.activity.ptoApproved em{background:#edf7ee}.activity.ptoDenied em{background:#fff0f0}.denialReason{font-size:14px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0 0}.denialReason strong{display:inline}.adminRow .ptoDecision{display:block;width:min(100%,360px);flex-shrink:0}.ptoDecision .entryFormActions{margin-top:10px}.ptoDecision label{width:100%}@media(max-width:700px){.adminEntry .adminRow{flex-direction:column;align-items:stretch}.adminRow .ptoDecision{width:100%}.records .activity{flex-wrap:wrap}}
 .accountRow{padding:1.5rem 0;border-top:1px solid #ddd;margin-top:1.5rem}.accountRow form{display:grid;gap:.75rem;margin-top:1rem;max-width:40rem}.accountRow label,.adminPanel label{display:grid;gap:.5rem}.loginCard .formGrid{margin:1.5rem 0;text-align:left}.loginCard input{min-width:0}.sideFoot form{margin-left:auto}.sideFoot button{color:inherit}.adminPanel input{min-width:0;width:100%;padding:.8rem;border:1px solid #ccc;border-radius:6px}
+
+.timeBillingLabel{display:block;margin-bottom:6px;font-size:12px;font-weight:700}
+.timeRow .timeBillingLabel{display:none}
+.timeRow .timeDescription{grid-column:1/-1}
+.timeRow .timeDescription input{margin-top:6px!important}
+@media(max-width:760px){.timeRow .timeBillingLabel{display:block}}

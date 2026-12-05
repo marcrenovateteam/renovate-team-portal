@@ -5,7 +5,7 @@ import {bucket} from '@/lib/storage';
 import { getDb } from '@/db';
 import { entries, posts, members, comments, reactions } from '@/db/schema';
 import { currentMember, notifyAdmin } from '@/lib/portal';
-import { JOB_TASK_TYPES, billingForTask } from '@/lib/job-task-types';
+import { JOB_TASK_TYPES, WORK_DESCRIPTION_LIMIT, billingForTask } from '@/lib/job-task-types';
 const clean=(v:FormDataEntryValue|null,max=1000)=>String(v||'').trim().slice(0,max);
 function ready(m:Awaited<ReturnType<typeof currentMember>>) {if(!m||!['employee','admin'].includes(m.role)) throw new Error('Access denied'); return m}
 export async function submitEntry(form:FormData) {
@@ -51,10 +51,13 @@ export async function submitTimesheet(form:FormData){
   if(!item||typeof item!=='object')throw new Error('Invalid job entry');
   const r=item as Record<string,unknown>;
   const project=String(r.project||'').trim().slice(0,150),taskType=String(r.taskType||'').trim().slice(0,150);
-  const hours=Number(r.hours),billingType=billingForTask(taskType);
+  const hours=Number(r.hours),billingType=billingForTask(taskType,r.billingType);
+  const note=taskType==='Other'&&typeof r.note==='string'?r.note.trim().slice(0,WORK_DESCRIPTION_LIMIT):null;
+  if(!billingType)throw new Error('Choose billable or non-billable for each delivery or Other entry.');
+  if(taskType==='Other'&&!note)throw new Error('Describe the work for each Other entry.');
   if(!project||!JOB_TASK_TYPES.some(task=>task===taskType)||!Number.isFinite(hours)||hours<=0||hours>24)throw new Error('Complete every job entry');
   if(Math.round(hours*100)!==hours*100)throw new Error('Use no more than two decimal places for hours');
-  return {id:crypto.randomUUID(),ownerId:m.id,kind:'time',date,project,taskType,billingType,hours,status:'submitted',createdAt:Date.now()};
+  return {id:crypto.randomUUID(),ownerId:m.id,kind:'time',date,project,taskType,billingType,hours,note,status:'submitted',createdAt:Date.now()};
  });
  const total=valid.reduce((sum,row)=>sum+row.hours,0);
  const db=getDb();const previous=await db.select({hours:entries.hours,status:entries.status}).from(entries).where(and(eq(entries.ownerId,m.id),eq(entries.kind,'time'),eq(entries.date,date))); 
@@ -127,11 +130,14 @@ export async function updateTimeEntry(previous:{error:string;success:boolean},fo
   const m=ready(await currentMember()),db=getDb();const id=clean(form.get('id'),100);
   const record=await db.select().from(entries).where(and(eq(entries.id,id),eq(entries.ownerId,m.id),eq(entries.kind,'time'))).get();
   if(!record||record.status!=='submitted')return {error:'This time entry is locked or unavailable. Ask an administrator to reopen it.',success:false};
-  const date=clean(form.get('date'),20),project=clean(form.get('project'),150),taskType=clean(form.get('taskType'),150),billingType=billingForTask(taskType),hours=Number(form.get('hours'));
+  const date=clean(form.get('date'),20),project=clean(form.get('project'),150),taskType=clean(form.get('taskType'),150),billingType=billingForTask(taskType,form.get('billingType')),hours=Number(form.get('hours'));
+  const note=taskType==='Other'?clean(form.get('note'),WORK_DESCRIPTION_LIMIT):record.note;
+  if(!billingType)return {error:'Choose billable or non-billable for this entry.',success:false};
+  if(taskType==='Other'&&!note)return {error:'Describe the work for this Other entry.',success:false};
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||new Date(`${date}T12:00:00Z`).toISOString().slice(0,10)!==date||!project||!JOB_TASK_TYPES.some(task=>task===taskType)||!Number.isFinite(hours)||hours<=0||hours>24)return {error:'Complete all fields with a valid date and hours.',success:false};
   const day=await db.select({id:entries.id,hours:entries.hours,status:entries.status}).from(entries).where(and(eq(entries.ownerId,m.id),eq(entries.kind,'time'),eq(entries.date,date)));
   if(day.filter(row=>row.id!==id&&row.status!=='deleted').reduce((sum,row)=>sum+(row.hours||0),0)+hours>24)return {error:'The daily total cannot exceed 24 hours.',success:false};
-  await db.update(entries).set({date,project,taskType,billingType,hours,status:'submitted',reopenedForCorrection:false}).where(and(eq(entries.id,id),eq(entries.ownerId,m.id),eq(entries.kind,'time'),eq(entries.status,'submitted')));
+  await db.update(entries).set({date,project,taskType,billingType,hours,note,status:'submitted',reopenedForCorrection:false}).where(and(eq(entries.id,id),eq(entries.ownerId,m.id),eq(entries.kind,'time'),eq(entries.status,'submitted')));
   await notifyAdmin('Timesheet correction submitted',`${m.name} corrected a time entry for ${date}. Review the updated record in the team member portal.`);
   revalidatePath('/');return {error:'',success:true};
  }catch(error){console.error('Time correction failed',error);return {error:'Unable to save the correction. Please try again.',success:false}}

@@ -4,6 +4,7 @@ import { notFound, redirect } from 'next/navigation';
 import { getDb } from '@/db';
 import { entries, members } from '@/db/schema';
 import { currentMember } from '@/lib/portal';
+import { timeTaskLabel } from '@/lib/job-task-types';
 import { workweekFor, workweekLabel } from '@/lib/workweek';
 import styles from './report.module.css';
 
@@ -92,7 +93,7 @@ function EmployeeReport({ name, rows }: { name: string; rows: TimeRow[] }) {
                 <tr key={row.id}>
                   <td>{date}</td>
                   <td>{row.project?.trim() || 'Unassigned'}</td>
-                  <td>{row.taskType || row.note || 'Unspecified'}</td>
+                  <td>{timeTaskLabel(row.taskType,row.note,'Unspecified')}</td>
                   <td>{row.billingType === 'billable' ? 'Billable' : row.billingType === 'non-billable' ? 'Non-billable' : 'Unclassified'}</td>
                   <td>{rowStatus(row)}</td>
                   <td>{hours(row.hours ?? 0)}</td>

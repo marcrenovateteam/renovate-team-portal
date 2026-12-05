@@ -65,6 +65,39 @@ try{
  assert.match(filteredPayroll, /Separate job/);
  assert.doesNotMatch(filteredPayroll, /Olson|Pending job/);
  console.log('PASS: Admin payroll access, Friday-to-Thursday report, employee filtering, and approved-only totals.');
+ const timeUrl=base+'/?view=time';
+ const entryPage=await(await fetch(timeUrl,{headers:{Cookie:a}})).text();
+ const timesheet=form(entryPage,f=>f.includes('name="rows"'));
+ timesheet.set('date','2026-12-04');
+ timesheet.set('rows',JSON.stringify([
+  {project:'Field job',taskType:'Deliveries',hours:1,billingType:'non-billable'},
+  {project:'Field job',taskType:'Other',hours:2,billingType:'billable',note:'Protect the existing millwork'},
+  {project:'Field job',taskType:'Shop',hours:3,billingType:'billable'},
+  {project:'Field job',taskType:'General Carpentry',hours:4},
+ ]));
+ const submitted=await fetch(timeUrl,{method:'POST',headers:{Cookie:a,Origin:base},body:timesheet});
+ assert.equal(submitted.status,200);
+ const fieldEntries=db.prepare("SELECT id,task_type,billing_type,note FROM entries WHERE date='2026-12-04' AND project='Field job' ORDER BY task_type").all();
+ assert.deepEqual(fieldEntries.map(r=>[r.task_type,r.billing_type,r.note]),[
+  ['Deliveries','non-billable',null],
+  ['General Carpentry','billable',null],
+  ['Other','billable','Protect the existing millwork'],
+  ['Shop','non-billable',null],
+ ]);
+ const otherId=fieldEntries.find(r=>r.task_type==='Other').id;
+ const savedPage=await(await fetch(timeUrl,{headers:{Cookie:a}})).text();
+ assert.match(savedPage,/Other · Protect the existing millwork/);
+ const correction=form(savedPage,f=>f.includes(otherId)&&f.includes('name="hours"'));
+ for(const [key,value] of Object.entries({date:'2026-12-04',hours:'2',project:'Field job',taskType:'Other',billingType:'non-billable',note:'Protect the finished floor'}))correction.set(key,value);
+ const edited=await fetch(timeUrl,{method:'POST',headers:{Cookie:a,Origin:base},body:correction});
+ assert.equal(edited.status,200);
+ assert.deepEqual(db.prepare('SELECT billing_type,note FROM entries WHERE id=?').get(otherId),{billing_type:'non-billable',note:'Protect the finished floor'});
+ correction.set('note',' ');
+ const incomplete=await fetch(timeUrl,{method:'POST',headers:{Cookie:a,Origin:base},body:correction});
+ assert.match(await incomplete.text(),/Describe the work for this Other entry/);
+ const fieldPayroll=await(await fetch(base+'/admin/payroll?week=2026-12-04',{headers:{Cookie:admin}})).text();
+ assert.match(fieldPayroll,/Other · Protect the finished floor/);
+ console.log('PASS: work types, crew-selectable billing, fixed Shop billing, and Other descriptions on submission, correction, and reporting.');
  const create=form(adminPage,f=>f.includes('name="name"'));create.set('name','New hire');create.set('email','new-hire@test.local');create.set('username','newhire');
  const spoofed=await fetch(base+'/?view=admin',{method:'POST',headers:{Cookie:a,Origin:base},body:create});assert.ok((await spoofed.text()).includes('Administrator access required.'));
  const created=await fetch(base+'/?view=admin',{method:'POST',headers:{Cookie:admin,Origin:base},body:create});assert.ok((await created.text()).includes('Account created.'));
