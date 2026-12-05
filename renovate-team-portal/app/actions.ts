@@ -131,7 +131,7 @@ export async function updateTimeEntry(previous:{error:string;success:boolean},fo
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||new Date(`${date}T12:00:00Z`).toISOString().slice(0,10)!==date||!project||!JOB_TASK_TYPES.some(task=>task===taskType)||!Number.isFinite(hours)||hours<=0||hours>24)return {error:'Complete all fields with a valid date and hours.',success:false};
   const day=await db.select({id:entries.id,hours:entries.hours,status:entries.status}).from(entries).where(and(eq(entries.ownerId,m.id),eq(entries.kind,'time'),eq(entries.date,date)));
   if(day.filter(row=>row.id!==id&&row.status!=='deleted').reduce((sum,row)=>sum+(row.hours||0),0)+hours>24)return {error:'The daily total cannot exceed 24 hours.',success:false};
-  await db.update(entries).set({date,project,taskType,billingType,hours,status:'submitted'}).where(and(eq(entries.id,id),eq(entries.ownerId,m.id),eq(entries.kind,'time'),eq(entries.status,'submitted')));
+  await db.update(entries).set({date,project,taskType,billingType,hours,status:'submitted',reopenedForCorrection:false}).where(and(eq(entries.id,id),eq(entries.ownerId,m.id),eq(entries.kind,'time'),eq(entries.status,'submitted')));
   await notifyAdmin('Timesheet correction submitted',`${m.name} corrected a time entry for ${date}. Review the updated record in the team member portal.`);
   revalidatePath('/');return {error:'',success:true};
  }catch(error){console.error('Time correction failed',error);return {error:'Unable to save the correction. Please try again.',success:false}}
